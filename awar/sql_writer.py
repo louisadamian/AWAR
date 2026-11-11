@@ -59,6 +59,7 @@ def sql_write_play_by_play(engine: sa.engine.Engine, table: str, pbp: pd.DataFra
 if __name__ == "__main__":
     import statsapi_adapter
     import mlbstatsapi
+    import datetime
 
     url = sa.URL.create(
         drivername="postgresql",
@@ -70,5 +71,5 @@ if __name__ == "__main__":
     )
     engine = sa.create_engine(url)
     mlb = mlbstatsapi.Mlb()
-    play_by_play_2026_08_01 = statsapi_adapter.get_play_by_play_games(mlb, date="2026-08-01")
+    play_by_play_2026_08_01 = statsapi_adapter.get_play_by_play_games(mlb, date=datetime.date(2026,9,1))
     sql_write_play_by_play(engine, "test-pbp", play_by_play_2026_08_01)
