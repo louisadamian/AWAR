@@ -189,37 +189,26 @@ class PitchingCalculator:
         fipr9 = self.fip(player_id, season) + fip_adjust
         # park factor adjusted fipr9
         pfipr9 = fipr9 / (park_factors[park_factors["Team"] == team.team_name]["FIP"].item() / 100)
-
         # Runs Above Average Per 9 scaled to division
         ip = float(basic_stats.innings_pitched)
 
         if season > 2022:
-            # for the 2023 when inter-division games were reduced from 76 to 13
+            base_fipr9 = self.calc_fipr9_league(season)
+            # for the 2023 season or later when inter-division games were reduced from 76 to 13
             # and interleague were increased from 20 to 46
             raap9 = self.calc_fipr9_league(season) - pfipr9
-            # Dynamic Runs Per Win
-            d_rpw = (
-                (
-                    ((18 - ip / basic_stats.games_pitched) * self.calc_fipr9_league(season))
-                    + ((ip / basic_stats.games_pitched) * pfipr9)
-                )
-                / 18
-                + 2
-            ) * 1.5
         else:
+            base_fipr9 = self.__calc_fipr9_divisions(season)[team.division.id]
             raap9 = self.__calc_fipr9_divisions(season)[team.division.id] - pfipr9
-            # Dynamic Runs Per Win
-            d_rpw = (
-                (
-                    (
-                        (18 - ip / basic_stats.games_pitched)
-                        * self.__calc_fipr9_divisions(season)[team.division.id]
-                    )
-                    + ((ip / basic_stats.games_pitched) * pfipr9)
-                )
-                / 18
-                + 2
-            ) * 1.5
+        # Dynamic Runs Per Win
+        d_rpw = (
+            (
+                ((18 - ip / basic_stats.games_pitched) * base_fipr9)
+                + ((ip / basic_stats.games_pitched) * pfipr9)
+            )
+            / 18
+            + 2
+        ) * 1.5
         # wins per game above average
         wpgaa = raap9 / d_rpw
         # replacement level
