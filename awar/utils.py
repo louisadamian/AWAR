@@ -3,6 +3,8 @@ from functools import lru_cache
 import pandas as pd
 import sqlalchemy as sa
 
+LRU_MAXSIZE = 10
+
 
 def runners_on_binary(runners_on: np.ndarray):
     runners_on[np.logical_or(runners_on == '', runners_on == 'F')] = 0
@@ -39,28 +41,36 @@ class Guts:
     def __init__(self, engine: sa._engine.URL):
         self.engine = engine
 
-    @lru_cache(maxsize=10)
-    def league_avg_pitching(self, season: int):
+    @lru_cache(maxsize=LRU_MAXSIZE)
+    def league_avg_pitching(self, year: int):
         query = sa.text('SELECT * FROM league_avg_pitching WHERE "Season" = :year;')
         df = pd.read_sql(
             query,
-            params={"year": season},
+            params={"year": year},
             con=self.engine,
             index_col="Season",
         )
         if df.empty:
-            raise ValueError(f"No league average pitching data for the {season} season")
+            raise ValueError(f"No league average pitching data for the {year} season")
         return df.iloc[0]
 
-    @lru_cache(maxsize=10)
-    def park_factors(self, season):
+    @lru_cache(maxsize=LRU_MAXSIZE)
+    def park_factors(self, year: int):
         query = sa.text('SELECT * FROM park_factors WHERE "Season" = :year;')
         df = pd.read_sql(
             query,
-            params={"year": season},
+            params={"year": year},
             con=self.engine,
             index_col="Season",
         )
         if df.empty:
-            raise ValueError(f"No league park factors for the {season} season")
+            raise ValueError(f"No league park factors for the {year} season")
         return df
+
+    @lru_cache(maxsize=LRU_MAXSIZE)
+    def runs_per_win(self, year: int):
+        """
+        Runs per win as defined by
+        """
+        lg_avg_pitch = self.league_avg_pitching(year)
+        return 9 * (lg_avg_pitch["R"] / lg_avg_pitch["IP"]) * 1.5 + 3
