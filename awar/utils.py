@@ -38,8 +38,24 @@ def play_score(outs_scores: np.ndarray):
 
 
 class Guts:
-    def __init__(self, engine: sa._engine.URL):
+    def __init__(self, engine: sa.Engine):
         self.engine = engine
+
+    def __calc_league_total_hitting(self, year:int):
+
+    @lru_cache(maxsize=LRU_MAXSIZE)
+    def league_total_hitting(self, year: int):
+        query = sa.text('SELECT * FROM league_total_hitting WHERE "Season" = :year;')
+        df = pd.read_sql(
+            query,
+            params={"year": year},
+            con=self.engine,
+            index_col="Season",
+        )
+        if df.empty:
+
+            raise ValueError(f"No league hitting data for the {year} season")
+        return df.iloc[0]
 
     @lru_cache(maxsize=LRU_MAXSIZE)
     def league_avg_pitching(self, year: int):
