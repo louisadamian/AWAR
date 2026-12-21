@@ -5,7 +5,7 @@ import pandas as pd
 from datetime import datetime
 import numpy as np
 import os
-from .utils import Guts
+from utils import Guts
 
 
 class PitchingCalculator:
@@ -60,7 +60,7 @@ class PitchingCalculator:
         """
         player_data = self.__mlb.get_player_stats(
             player_id,
-            stats=["season", "seasonAdvanced"],
+            stats=["season"],
             groups=["pitching"],
             season=season,
         )
@@ -85,7 +85,7 @@ class PitchingCalculator:
         """
         player_data = self.__mlb.get_player_stats(
             player_id,
-            stats=["season", "seasonAdvanced"],
+            stats=["season"],
             groups=["pitching"],
             season=season,
         )
@@ -99,7 +99,7 @@ class PitchingCalculator:
     def fip_team(self, team_id: int, season: int):
         team_stats = self.__mlb.get_team_stats(
             team_id,
-            stats=["season", "seasonAdvanced"],
+            stats=["season"],
             groups=["pitching"],
             **{"season": season},
         )
@@ -145,10 +145,10 @@ class PitchingCalculator:
             return self.__fipr9_league[season]
         teams = self.__mlb.get_teams(sport_id=1)
         team_fipr9s = np.empty(30)
-        league_avg_pitching = self.__guts.league_avg_pitching(season)
-        fip_adj = (league_avg_pitching["R"] / league_avg_pitching["IP"]) * 9 - league_avg_pitching[
-            "ERA"
-        ]
+        league_pitching = self.__guts.league_total_pitching(season)
+        fip_adj = (
+            league_pitching["runs"] / league_pitching["innings_pitched"]
+        ) * 9 - league_pitching["era"]
         for i, team in enumerate(teams):
             fipr9 = self.fip_team(team.id, season) + fip_adj
             team_fipr9s[i] = fipr9
@@ -170,7 +170,7 @@ class PitchingCalculator:
 
         player_data = self.__mlb.get_player_stats(
             player_id,
-            stats=["season", "seasonAdvanced"],
+            stats=["season"],
             groups=["pitching"],
             season=season,
         )
@@ -180,11 +180,11 @@ class PitchingCalculator:
         team_id = player_data["pitching"]["season"].splits[0].team.id
         team = self.__mlb.get_team(team_id)
         basic_stats = player_data["pitching"]["season"].splits[0].stat
-        league_avg_pitching = self.__guts.league_avg_pitching(season)
+        league_total_pitching = self.__guts.league_total_pitching(season)
         # league ra/9
-        lg_ra9 = (league_avg_pitching["R"] / league_avg_pitching["IP"]) * 9
+        lg_ra9 = (league_total_pitching["runs"] / league_total_pitching["innings_pitched"]) * 9
         # fip scaled to ra/9
-        fip_adjust = lg_ra9 - league_avg_pitching["ERA"]
+        fip_adjust = lg_ra9 - league_total_pitching["era"]
         fipr9 = self.fip(player_id, season) + fip_adjust
         # park factor adjusted fipr9
         pfipr9 = fipr9 / (park_factors[park_factors["Team"] == team.team_name]["FIP"].item() / 100)
@@ -225,6 +225,8 @@ class PitchingCalculator:
 if __name__ == "__main__":
     import sqlalchemy as sa
     import os
+    from dotenv import load_dotenv
+    load_dotenv()
 
     url = sa.URL.create(
         drivername="postgresql",

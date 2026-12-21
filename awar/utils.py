@@ -94,6 +94,15 @@ class Guts:
         sum_hitting.index.name = "year"
         return sum_hitting
 
+    def __create_table_if_not_exists(self, table_name: str, key: str, data: pd.DataFrame):
+        inspector = sa.inspect(self.__engine)
+        if not inspector.has_table(table_name):
+            schema = pd.io.sql.get_schema(
+                data.reset_index(), table_name, keys=key, con=self.__engine
+            )
+            with self.__engine.begin() as conn:
+                conn.execute(sa.text(schema))
+
     @lru_cache(maxsize=LRU_MAXSIZE)
     def league_total_hitting(self, year: int):
         try:
@@ -106,13 +115,20 @@ class Guts:
             )
             return df.iloc[0]
         except pd.errors.DatabaseError:
+            table_name = "league_total_hitting"
             total_hitting = self.__calc_league_total_hitting(year)
+            self.__create_table_if_not_exists(table_name, key="year", data=total_hitting)
             total_hitting.to_sql(
-                "league_total_hitting", self.__engine, if_exists="append", index=False
+                "league_total_hitting",
+                self.__engine,
+                if_exists="append",
+                index=False,
+                index_label="year",
             )
             return total_hitting
     def __calc_league_total_pitching(self, year: int):
-        team_pitching = []
+        total_pitching = []
+        average_pitching = []
         teams = self.__mlb.get_teams(sport_id=1)
         for team in teams:
             simple_pitching = (
@@ -125,7 +141,14 @@ class Guts:
                 .splits[0]
                 .stat
             )
-            team_pitching.append(
+            average_pitching.append(
+                {
+                    "era": simple_pitching.era,
+                    "ra9": simple_pitching.runs_scored_per_9,
+                    "whip": simple_pitching.whip,
+                }
+            )
+            total_pitching.append(
                 {
                     "games_played": simple_pitching.games_played,
                     "groundouts": simple_pitching.groundouts,
@@ -147,7 +170,6 @@ class Guts:
                     "caught_stealing": simple_pitching.caught_stealing,
                     "ground_into_double_play": simple_pitching.ground_into_double_play,
                     "number_of_pitches": simple_pitching.number_of_pitches,
-                    "era": simple_pitching.era,
                     "innings_pitched": simple_pitching.innings_pitched,
                     "complete_games": simple_pitching.complete_games,
                     "shutouts": simple_pitching.shutouts,
@@ -164,10 +186,17 @@ class Guts:
                     "games_finished": simple_pitching.games_finished,
                 }
             )
-        team_pitching = pd.DataFrame(team_pitching).fillna(0)
-        sum_pitching = team_pitching.sum().rename(year).to_frame().T
-        sum_pitching.index.name = "year"
-        return sum_pitching
+        average_pitching = pd.DataFrame(average_pitching).fillna(0)
+        mean_pitching = average_pitching.mean().rename(year).to_frame().T
+        total_pitching = pd.DataFrame(total_pitching).fillna(0)
+        # conver the MLB style 0.1 is 1/3 inning 0.2 is 2/3 inning to decimals
+        ip = total_pitching["innings_pitched"].astype(float)
+        ip = ip.astype(int) + np.mod(ip, 1) * 10 / 3
+        total_pitching["innings_pitched"] = ip
+        sum_pitching = total_pitching.sum().rename(year).to_frame().T
+        pitching = pd.concat([sum_pitching, mean_pitching], axis=1)
+        pitching.index.name = "year"
+        return pitching
 
     def league_total_pitching(self, year: int):
         try:
