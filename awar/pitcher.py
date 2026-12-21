@@ -5,7 +5,7 @@ import pandas as pd
 from datetime import datetime
 import numpy as np
 import os
-from utils import Guts
+from .utils import Guts
 
 
 class PitchingCalculator:
@@ -13,7 +13,7 @@ class PitchingCalculator:
     def __init__(
         self,
         guts: Guts,
-        mlb_stats: mlbstatsapi.Mlb,
+        mlb: mlbstatsapi.Mlb,
     ):
         """
         Manages calculating pitcher statistics
@@ -22,11 +22,10 @@ class PitchingCalculator:
             guts (Guts): guts statisics
             mlb_stats: (mlbstatsapi.Mlb) mlbstatsapi retriever
         """
-        self.guts = guts
-        self.division_fipr9s = {}
-        self.mlbstats = mlb_stats
-        self.fipr9_devisions = dict()
-        self.fipr9_league = dict()
+        self.__guts = guts
+        self.__mlb = mlb
+        self.__fipr9_devisions = dict()
+        self.__fipr9_league = dict()
 
     def fipc(self, season: int) -> float:
         """
@@ -38,15 +37,15 @@ class PitchingCalculator:
         Returns
             float: The fip constant for the requested season.
         """
-        season_data = self.guts.league_avg_pitching(season)
+        league_pitching = self.__guts.league_total_pitching(season)
         return (
-            season_data["ERA"]
+            league_pitching["era"]
             - (
-                13 * season_data["HR"]
-                + 3 * (season_data["BB"] + season_data["HBP"])
-                - 2 * season_data["SO"]
+                13 * league_pitching["home_runs"]
+                + 3 * (league_pitching["base_on_balls"] + league_pitching["hit_by_pitch"])
+                - 2 * league_pitching["strikeouts"]
             )
-            / season_data["IP"]
+            / league_pitching["innings_pitched"]
         )
 
     def __reafip_consts(self, season) -> pd.DataFrame:
@@ -59,7 +58,7 @@ class PitchingCalculator:
         this statistic makes an attempt to adjust fip so instead of using static constants FIP the value of home runs,
         walks/hit by pitch, and strikeouts are computed using the per-season run expectancy data.
         """
-        player_data = self.mlbstats.get_player_stats(
+        player_data = self.__mlb.get_player_stats(
             player_id,
             stats=["season", "seasonAdvanced"],
             groups=["pitching"],
@@ -84,7 +83,7 @@ class PitchingCalculator:
         Returns:
             float: fip
         """
-        player_data = self.mlbstats.get_player_stats(
+        player_data = self.__mlb.get_player_stats(
             player_id,
             stats=["season", "seasonAdvanced"],
             groups=["pitching"],
@@ -98,7 +97,7 @@ class PitchingCalculator:
         ) / float(basic_stats.innings_pitched) + self.fipc(season)
 
     def fip_team(self, team_id: int, season: int):
-        team_stats = self.mlbstats.get_team_stats(
+        team_stats = self.__mlb.get_team_stats(
             team_id,
             stats=["season", "seasonAdvanced"],
             groups=["pitching"],
@@ -118,14 +117,14 @@ class PitchingCalculator:
         """
         fipr9 for all divisions for a given season
         """
-        if season in self.fipr9_devisions.keys():
-            return self.fipr9_devisions[season]
-        teams = self.mlbstats.get_teams(sport_id=1)
+        if season in self.__fipr9_devisions.keys():
+            return self.__fipr9_devisions[season]
+        teams = self.__mlb.get_teams(sport_id=1)
         divisions_fipr9s = {}
-        league_avg_pitching = self.guts.league_avg_pitching(season)
+        league_total_pitching = self.__guts.league_total_pitching(season)
         fip_adj = (
-            league_avg_pitching.loc["R"] / league_avg_pitching.loc["IP"]
-        ) * 9 - league_avg_pitching.loc["ERA"]
+            league_total_pitching["runs"] / league_total_pitching['innings_pitched']
+        ) * 9 - league_total_pitching["era"]
         for team in teams:
             fipr9 = self.fip_team(team.id, season) + fip_adj
             if team.division.id not in divisions_fipr9s:
@@ -135,18 +134,18 @@ class PitchingCalculator:
         fipr9s = {}
         for key in divisions_fipr9s.keys():
             fipr9s[key] = np.array(divisions_fipr9s[key]).mean()
-        self.fipr9_devisions[season] = fipr9s
+        self.__fipr9_devisions[season] = fipr9s
         return fipr9s
 
     def calc_fipr9_league(self, season: int):
         """
         calculate the league average fipr9 for a given season
         """
-        if season in self.fipr9_league.keys():
-            return self.fipr9_league[season]
-        teams = self.mlbstats.get_teams(sport_id=1)
+        if season in self.__fipr9_league.keys():
+            return self.__fipr9_league[season]
+        teams = self.__mlb.get_teams(sport_id=1)
         team_fipr9s = np.empty(30)
-        league_avg_pitching = self.guts.league_avg_pitching(season)
+        league_avg_pitching = self.__guts.league_avg_pitching(season)
         fip_adj = (league_avg_pitching["R"] / league_avg_pitching["IP"]) * 9 - league_avg_pitching[
             "ERA"
         ]
@@ -154,7 +153,7 @@ class PitchingCalculator:
             fipr9 = self.fip_team(team.id, season) + fip_adj
             team_fipr9s[i] = fipr9
         fipr9_season = np.mean(team_fipr9s)
-        self.fipr9_league[season] = fipr9_season
+        self.__fipr9_league[season] = fipr9_season
         return fipr9_season
 
     def pitching_war(self, player_id: int, season: int) -> float:
@@ -169,7 +168,7 @@ class PitchingCalculator:
             season: season to calculate war for
         """
 
-        player_data = self.mlbstats.get_player_stats(
+        player_data = self.__mlb.get_player_stats(
             player_id,
             stats=["season", "seasonAdvanced"],
             groups=["pitching"],
@@ -177,11 +176,11 @@ class PitchingCalculator:
         )
         if player_data == {}:
             return 0.0
-        park_factors = self.guts.park_factors(season)
+        park_factors = self.__guts.park_factors(season)
         team_id = player_data["pitching"]["season"].splits[0].team.id
-        team = self.mlbstats.get_team(team_id)
+        team = self.__mlb.get_team(team_id)
         basic_stats = player_data["pitching"]["season"].splits[0].stat
-        league_avg_pitching = self.guts.league_avg_pitching(season)
+        league_avg_pitching = self.__guts.league_avg_pitching(season)
         # league ra/9
         lg_ra9 = (league_avg_pitching["R"] / league_avg_pitching["IP"]) * 9
         # fip scaled to ra/9
@@ -237,7 +236,7 @@ if __name__ == "__main__":
     )
     engine = sa.create_engine(url)
     mlb = mlbstatsapi.Mlb()
-    guts = Guts(engine)
+    guts = Guts(engine, mlb)
     pitcher_stats = PitchingCalculator(guts, mlb)
     name = "Shohei Ohtani"
     player_id = mlb.get_people_id(name)[0]

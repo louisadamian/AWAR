@@ -29,4 +29,4 @@ class Stats:
         """
 
         return self.pitcher.pitching_war(player_id, year) + (
-            fielding.player_frv(player_id, year)+)
+            fielding.player_frv(player_id, year))
